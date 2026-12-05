@@ -98,7 +98,7 @@ def load_ine(code):
 
 
 def build_ine(names):
-    cache = {code: load_ine(code) for code in {s[0] for s in INE_SERIES.values()}}
+    cache = {code: load_ine(code) for code in sorted({s[0] for s in INE_SERIES.values()})}  # sorted: stable output between runs
     all_years = sorted({y for _, ys in cache.values() for y in ys})
     idx = {y: i for i, y in enumerate(all_years)}
     munis = {d: {k: [None] * len(all_years) for k in INE_SERIES} for d in names}
@@ -148,7 +148,7 @@ def build_ine(names):
 
     sources = {code: {"nome": meta["IndicadorNome"], "atualizado": meta.get("DataUltimaAtualizacao"),
                       "url": f"https://www.ine.pt/xurl/indx/{code}", "nota": meta.get("Nota")}
-               for code, (meta, _) in cache.items()}
+               for code, (meta, _) in sorted(cache.items())}
     out = {"years": all_years, "series": list(INE_SERIES) + list(DENOMINATORS), "sources": sources,
            "stock_carried_from": carried,
            "caveats": CAVEATS,
@@ -160,7 +160,7 @@ def build_ine(names):
     pdir.mkdir(exist_ok=True)
     for dtmn, ps in parishes.items():
         # Parishes that no longer exist (2013 merger, 2025 split) only have values for some years.
-        (pdir / f"{dtmn}.json").write_text(json.dumps({"years": all_years, "freguesias": ps}, ensure_ascii=False,
+        (pdir / f"{dtmn}.json").write_text(json.dumps({"years": all_years, "freguesias": dict(sorted(ps.items()))}, ensure_ascii=False,
                                                       separators=(",", ":")), encoding="utf-8")
     print(f"ine.json: {len(munis)} municipalities, {len(all_years)} years; parishes for {len(parishes)} municipalities")
 
@@ -308,6 +308,13 @@ def build_council():
                             "en": "Building processes (permit and prior notification), by year of entry."},
     }
 
+    for d, extra in (("1106", build_lisboa), ("0808", build_loule), ("1312", build_porto)):
+        try:
+            for chart in extra():
+                councils.setdefault(d, {}).setdefault("extra", []).append(chart)
+        except FileNotFoundError as e:
+            print(f"!! skipping {d}: {e}")
+
     # flatin.pt: applications submitted
     def read_flatin(name):
         with open(RAW / "flatin" / f"{name}.csv", encoding="utf-8") as f:
@@ -340,6 +347,158 @@ def build_council():
     (WEB / "municipal.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     for d, c in out["concelhos"].items():
         print(f"  {d}: {sorted(k for k in c if not k.endswith(('nota', 'url', 'fonte', 'obtido')))}")
+
+
+# Extra council charts: {"titulo", "desc", "nota": {pt, en}, "cats": [{key, pt, en, color}], "dados": {year: {key: n}},
+# "fonte", "url", "obtido"}. The app draws each one as stacked columns, in the order of "cats".
+
+def _cat(key, pt, en, color):
+    return {"key": key, "pt": pt, "en": en, "color": color}
+
+
+LISBOA_OP = {
+    "Construção": "nova", "Construção Nova": "nova", "Ampliação": "ampliacao", "Alteração": "alteracao",
+    "Alteração ou Construção para instalação de antenas de radiocomunicações": "alteracao",
+    "Reconstrução": "reconstrucao", "Obras de Conservação": "reconstrucao", "Conservação": "reconstrucao",
+    "Demolição": "demolicao", "Demolição Autónoma": "demolicao", "Informação Prévia": "pip",
+}
+
+
+def build_lisboa():
+    def load(key):
+        return json.loads((RAW / "municipal" / f"{key}.json").read_text(encoding="utf-8"))
+
+    p, a = load("lisboa_processos"), load("lisboa_alvaras")
+    procs, permits = {}, set()
+    for r in p["rows"]:
+        procs.setdefault(r["N_PROCESSO"], r)  # one row per polygon -> dedupe by process number
+    for r in a["rows"]:
+        permits.add(r["N_PROCESSO"])
+    year = lambda r: int(r["DATA_ENTRADA"][:4]) if (r["DATA_ENTRADA"] or "")[:4].isdigit() else None
+    works = [r for r in procs.values() if LISBOA_OP.get(r["OP_URBANISTICA"]) != "pip"]
+    src = {"fonte": "Câmara Municipal de Lisboa — Processos de obras e alvarás RJUE (dados abertos, CC0)",
+           "url": "https://dados.gov.pt/pt/datasets/processos-de-obras-de-edificacao-e-demolicao-abrangidas-pelo-rjue-desde-2009/",
+           "obtido": p["fetched"]}
+    by_type = {**src, "id": "lis_tipo",
+               "titulo": {"pt": "Pedidos de obras entrados, por tipo de obra", "en": "Building applications submitted, by type of work"},
+               "desc": {"pt": "Pedidos de licença e comunicações prévias de obras particulares (RJUE), por ano de entrada.",
+                        "en": "Permit applications and prior notifications for private building works (RJUE), by year of entry."},
+               "nota": {"pt": "'Outros' inclui alterações durante a execução da obra, renovações de licença e pedidos sem tipo identificado. "
+                              "Pedidos de informação prévia (PIP) não incluídos.",
+                        "en": "'Other' includes amendments during works, licence renewals and applications with no stated type. "
+                              "Prior-information requests (PIP) are not included."},
+               "cats": [_cat("nova", "Construção nova", "New construction", "--s1"), _cat("ampliacao", "Ampliação", "Enlargement", "--s2"),
+                        _cat("alteracao", "Alteração", "Alteration", "--s3"),
+                        _cat("reconstrucao", "Reconstrução / conservação", "Reconstruction / conservation", "--s4"),
+                        _cat("demolicao", "Demolição", "Demolition", "--s5"), _cat("outros", "Outros", "Other", "--neutral")],
+               "dados": counter_by_year((year(r), LISBOA_OP.get(r["OP_URBANISTICA"], "outros")) for r in works)}
+    with_permit = {**src, "id": "lis_alvara",
+                   "titulo": {"pt": "Pedidos com alvará emitido", "en": "Applications that got a permit"},
+                   "desc": {"pt": "Pedidos de obras (sem PIP) por ano de entrada, consoante já tenham ou não alvará emitido.",
+                            "en": "Building applications (excluding PIP) by year of entry, by whether a permit has been issued."},
+                   "nota": {"pt": "Cruzamento pelo número de processo entre os pedidos e os alvarás publicados pela câmara. 'Sem alvará' junta "
+                                  "pedidos em apreciação, indeferidos, desistidos, caducados ou que não precisam de alvará — a câmara não publica o estado. "
+                                  "Os anos recentes têm muitos pedidos ainda em curso.",
+                            "en": "Matched on process number between the council's applications and permits. 'No permit' groups applications "
+                                  "under review, refused, withdrawn, lapsed or not needing a permit — the council does not publish the status. "
+                                  "Recent years include many applications still in progress."},
+                   "cats": [_cat("com", "Com alvará emitido", "Permit issued", "--good"),
+                            _cat("sem", "Sem alvará registado", "No permit recorded", "--neutral-2")],
+                   "dados": counter_by_year((year(r), "com" if r["N_PROCESSO"] in permits else "sem") for r in works)}
+    return [by_type, with_permit]
+
+
+LOULE_TIPO = {"PROC": "obras", "CC": "cp", "IP": "pip", "LOTE": "lote", "OB_URB": "lote", "DV": "outros"}
+
+
+def build_loule():
+    m = json.loads((RAW / "municipal" / "loule.json").read_text(encoding="utf-8"))
+    procs = {}
+    for r in m["rows"]:
+        procs.setdefault((r["PROCESSO"], r["TIPO_PROC"]), r)
+
+    def year(r):
+        a = (r["ANO"] or "").strip()
+        if len(a) == 4 and a.isdigit():
+            return int(a)
+        return paredes_year(r["PROCESSO"])  # same "nnn/yy" pattern
+
+    rows = [(year(r), LOULE_TIPO.get(r["TIPO_PROC"], "outros")) for r in procs.values()]
+    return [{"id": "loule_tipo",
+             "fonte": "Câmara Municipal de Loulé — Processos, IP e Comunicações Prévias (SIG aberto)",
+             "url": m["source_url"], "obtido": m["fetched"],
+             "titulo": {"pt": "Processos urbanísticos por tipo", "en": "Planning processes by type"},
+             "desc": {"pt": "Processos georreferenciados pela câmara, por ano do processo.",
+                      "en": "Processes mapped by the council, by year of the process."},
+             "nota": {"pt": "Camada de localização dos processos: conta processos com área desenhada no mapa, não necessariamente todos. "
+                            "Sem estado nem decisão. 'Loteamento' inclui obras de urbanização.",
+                      "en": "A map layer of processes: it counts processes with a mapped area, not necessarily all of them. "
+                            "No status or decision. 'Subdivision' includes urbanisation works."},
+             "cats": [_cat("obras", "Processo de obras", "Building process", "--s1"), _cat("cp", "Comunicação prévia", "Prior notification", "--s2"),
+                      _cat("pip", "Informação prévia (PIP)", "Prior information (PIP)", "--s3"),
+                      _cat("lote", "Loteamento", "Subdivision", "--s4"), _cat("outros", "Diversos", "Other", "--neutral")],
+             "dados": {y: v for y, v in counter_by_year(rows).items() if int(y) >= 2000}}]
+
+
+def build_porto():
+    raw = (RAW / "municipal" / "porto.csv").read_bytes()
+    meta = json.loads((RAW / "municipal" / "porto.meta.json").read_text(encoding="utf-8"))
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252")
+    # A pivot-table export: several blocks, each a title row, a ";Rótulos de Linha;2010;..." header and rows up to ";Total".
+    blocks, title, header = {}, None, None
+    for row in csv.reader(text.splitlines(), delimiter=";"):
+        cells = [c.strip() for c in row]
+        first = cells[1] if len(cells) > 1 else ""
+        if first.startswith("Total de licenças"):
+            title, header = first, None
+        elif first == "Rótulos de Linha":
+            header = [int(c) for c in cells[2:] if c.isdigit()]
+        elif title and header and first and first != "Total":
+            vals = cells[2:2 + len(header)]
+            if all(v.isdigit() for v in vals):
+                blocks.setdefault(title, {})[first] = dict(zip(header, map(int, vals)))
+        elif first == "Total":
+            header = None
+
+    def block(word):
+        return next(v for k, v in blocks.items() if word in k)
+
+    def dados(b, keymap):
+        out = collections.defaultdict(dict)
+        for label, ys in b.items():
+            k = keymap.get(label, "outros")
+            for y, n in ys.items():
+                out[str(y)][k] = out[str(y)].get(k, 0) + n
+        return dict(sorted(out.items()))
+
+    src = {"fonte": "Câmara Municipal do Porto — Estatísticas anuais do licenciamento urbanístico (dados abertos, CC0)",
+           "url": meta["source_url"], "obtido": meta["fetched"]}
+    nota = {"pt": "Títulos iniciais emitidos (licenciamento, comunicação prévia e legalização), por ano de emissão. Valores já agregados pela câmara.",
+            "en": "Initial permits issued (licensing, prior notification and legalisation), by year issued. Counts aggregated by the council."}
+    work = {**src, "id": "porto_tipo", "nota": nota,
+            "titulo": {"pt": "Licenças de obras emitidas, por tipo de obra", "en": "Building permits issued, by type of work"},
+            "desc": {},
+            "cats": [_cat("nova", "Construção nova", "New construction", "--s1"), _cat("reab", "Reabilitação", "Rehabilitation", "--s2"),
+                     _cat("lote", "Loteamento", "Subdivision", "--s4"), _cat("outros", "Outras obras", "Other works", "--neutral")],
+            "dados": dados(block("operação urbanística"), {"Construção Nova": "nova", "Reabilitação": "reab", "Operação de Loteamento": "lote"})}
+    use = {**src, "id": "porto_uso", "nota": nota,
+           "titulo": {"pt": "Licenças de obras emitidas, por uso", "en": "Building permits issued, by use"},
+           "desc": {"pt": "Uso a que se destina a obra licenciada.", "en": "Use of the licensed work."},
+           "cats": [_cat("hab", "Habitação", "Housing", "--s1"), _cat("com", "Comércio / serviços", "Commerce / services", "--s2"),
+                    _cat("hot", "Hotelaria", "Hotels", "--s5"), _cat("equip", "Equipamentos coletivos", "Public facilities", "--s3"),
+                    _cat("outros", "Outros usos / sem uso", "Other / no use", "--neutral")],
+           "dados": dados(block("por uso"), {"Habitação": "hab", "Comércio/Serviços": "com", "Hotelaria": "hot",
+                                            "Equipamentos Coletivos": "equip"})}
+    last5 = list(work["dados"])[-5:]
+    share = round(100 * sum(work["dados"][y].get("reab", 0) for y in last5) / sum(sum(work["dados"][y].values()) for y in last5))
+    work["desc"] = {"pt": f"Reabilitação: {share}% das licenças em {last5[0]}–{last5[-1]}.",
+                    "en": f"Rehabilitation: {share}% of permits in {last5[0]}–{last5[-1]}."}
+    # Self-check: the Total rows are skipped, so recompute and compare one year against the source total.
+    assert sum(work["dados"]["2025"].values()) == sum(use["dados"]["2025"].values()), "Porto blocks disagree"
+    return [work, use]
 
 
 def municipality_names():

@@ -68,7 +68,8 @@
       caop: "Limites administrativos: CAOP2025, Direção-Geral do Território.",
       notes: "Notas: “renovação” = ampliação + alteração + reconstrução. Valores do INE contam edifícios; dados municipais contam processos. Os indeferimentos e as mudanças de uso não são publicados a nível nacional. Taxas por habitante usam a população residente a 31 de dezembro; taxas por alojamento/edifício usam o parque habitacional do mesmo ano (ou o último disponível).",
       district: "Distrito", councilData: "Dados municipais", yes: "sim", loadErr: "Erro a carregar os dados: ",
-      licence: "Dados: INE, DGT (CAOP2025) e flatin.pt, sob licença CC BY 4.0 — agregados, recombinados e simplificados por este projeto. Dados municipais: câmaras municipais de Matosinhos, Paredes e Lousã (contagens agregadas; nenhum dado pessoal é usado).",
+      licence: "Dados: INE, DGT (CAOP2025) e flatin.pt, sob licença CC BY 4.0 — agregados, recombinados e simplificados por este projeto. Câmaras de Lisboa e do Porto: dados abertos CC0. Câmaras de Matosinhos, Paredes, Lousã e Loulé: camadas SIG abertas sem licença indicada. Só se publicam contagens agregadas; nenhum dado pessoal (nomes, NIF, moradas) é descarregado ou usado.",
+      tagExtra: "licenças e processos", partialYear: "ano em curso",
       caveatLabel: "Dados incompletos", caveatTip: "dados incompletos neste ano", caveatSrc: "Nota do INE nos indicadores",
       caveatDist: "Este total inclui {m}; ",
     },
@@ -134,7 +135,8 @@
       caop: "Administrative boundaries: CAOP2025, Direção-Geral do Território.",
       notes: "Notes: “renovation” = enlargement + alteration + reconstruction. INE figures count buildings; council data count processes. Refusals and changes of use are not published nationally. Per-resident rates use the resident population at 31 December; per-dwelling/building rates use the housing stock of the same year (or the latest available).",
       district: "District", councilData: "Council data", yes: "yes", loadErr: "Error loading data: ",
-      licence: "Data: INE, DGT (CAOP2025) and flatin.pt, under CC BY 4.0 — aggregated, recombined and simplified by this project. Council data: Matosinhos, Paredes and Lousã municipal councils (aggregated counts; no personal data is used).",
+      licence: "Data: INE, DGT (CAOP2025) and flatin.pt, under CC BY 4.0 — aggregated, recombined and simplified by this project. Lisboa and Porto councils: open data under CC0. Matosinhos, Paredes, Lousã and Loulé councils: open map layers with no stated licence. Only aggregated counts are published; no personal data (names, tax numbers, addresses) is downloaded or used.",
+      tagExtra: "permits and processes", partialYear: "year in progress",
       caveatLabel: "Incomplete data", caveatTip: "incomplete data this year", caveatSrc: "INE footnote on indicators",
       caveatDist: "This total includes {m}; ",
     },
@@ -795,7 +797,7 @@
       for (const c of (list.length ? list : Object.keys(MUN.concelhos))) {
         const b = el("button", { class: "chip", type: "button" }, INE.municipios[c].nome);
         const mc = MUN.concelhos[c];
-        b.title = [mc.pedidos_ano && t("tagApps"), mc.resultados && t("tagOutcomes"), mc.mudanca_uso && t("tagCou")].filter(Boolean).join(", ");
+        b.title = [mc.pedidos_ano && t("tagApps"), mc.resultados && t("tagOutcomes"), mc.mudanca_uso && t("tagCou"), mc.extra && t("tagExtra")].filter(Boolean).join(", ");
         b.addEventListener("click", () => { state.sel = { type: "mun", id: c }; renderMapSelection(); renderDetail(); });
         chips.append(b);
       }
@@ -868,6 +870,23 @@
         table: () => ({ cols: [t("yearCol"), ...OUTCOMES.map(oLabel), t("total")], rows: yrs.map((y, k) => [String(y), ...OUTCOMES.map((o) => fv(res[y]?.[o.key] ?? 0)), fv(totals[k])]) }),
       });
     }
+
+    // Other council series (built in build_data.py), each drawn as stacked columns in the order of its categories.
+    const thisYear = new Date().getFullYear();
+    for (const e of c.extra || []) {
+      const yrs = Object.keys(e.dados).map(Number);
+      const ser = e.cats.map((k) => ({ label: k[state.lang] || k.pt, color: k.color, values: yrs.map((y) => e.dados[y]?.[k.key] ?? 0) }));
+      const yl = (y) => (y >= thisYear ? `${y} (${t("partialYear")})` : String(y));
+      const card = el("article", { class: "card chart-card" }); host.append(card);
+      chartCard(card, {
+        title: noteText(e.titulo), desc: noteText(e.desc),
+        legend: ser.map((s) => ({ label: s.label, color: s.color })),
+        draw: (box, w) => stackedColumns(box, w, { yrs, series: ser, height: 200, tipTitle: yl }),
+        table: () => ({ cols: [t("yearCol"), ...ser.map((s) => s.label), t("total")],
+          rows: yrs.map((y, k) => [yl(y), ...ser.map((s) => fv(s.values[k])), fv(ser.reduce((a, s) => a + s.values[k], 0))]) }),
+        note: [noteText(e.nota), `${t("source")}: ${e.fonte} (${t("fetched")} ${e.obtido}).`].filter(Boolean).join(" "),
+      });
+    }
   }
 
   // ------------------------------------------------------------ parishes
@@ -914,8 +933,10 @@
     const li = el("li");
     li.append(el("a", { href: MUN.pedidos_fonte.url, target: "_blank", rel: "noopener" }, "flatin.pt"), document.createTextNode(t("flatinSrc")));
     ul.append(li);
-    for (const c of Object.values(MUN.concelhos)) if (c.fonte) {
-      const l = el("li"); l.append(el("a", { href: c.url, target: "_blank", rel: "noopener" }, c.fonte), document.createTextNode(` (${t("fetched")} ${c.obtido}).`)); ul.append(l);
+    const seen = new Set();
+    for (const c of Object.values(MUN.concelhos)) for (const s of [c, ...(c.extra || [])]) if (s.fonte && !seen.has(s.fonte)) {
+      seen.add(s.fonte);
+      const l = el("li"); l.append(el("a", { href: s.url, target: "_blank", rel: "noopener" }, s.fonte), document.createTextNode(` (${t("fetched")} ${s.obtido}).`)); ul.append(l);
     }
     ul.append(el("li", {}, t("caop")));
     const lic = el("p", {});

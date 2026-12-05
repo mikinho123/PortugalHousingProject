@@ -26,6 +26,7 @@ PY = sys.executable
 STEPS = [
     ("INE", [PY, "scripts/fetch_ine.py", "--refresh"], lambda: any((RAW / "ine").glob("*/2025.json"))),
     ("flatin.pt", [PY, "scripts/fetch_flatin.py"], lambda: (RAW / "flatin" / "yearly.csv").exists()),
+    # The original three councils are required; the build skips any other council whose raw file is missing.
     ("council layers", [PY, "scripts/fetch_municipal.py"], lambda: all((RAW / "municipal" / f"{k}.json").exists() for k in ("matosinhos", "paredes", "lousa"))),
 ]
 
