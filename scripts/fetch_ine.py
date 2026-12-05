@@ -34,6 +34,8 @@ INDICATORS = {
     "0014137": "Alojamentos familiares clássicos 2022-",
     "0000083": "Edifícios de habitação familiar clássica 2001-2021",
     "0014136": "Edifícios de habitação familiar clássica 2022-",
+    # Foreign residents with a legal residence permit (AIMA, formerly SEF), by municipality and nationality.
+    "0010247": "População estrangeira com estatuto legal de residente, por nacionalidade (anual)",
 }
 
 # Only download the years each vintage is used for (older vintages overlap newer ones).

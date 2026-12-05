@@ -69,6 +69,7 @@ only the value lists of requested fields, and refuses to run if an allow-list co
 | Change of use (alteração de utilização) | council open layers | Matosinhos (with the new use), Paredes |
 | Resident population (31 Dec) | INE 0000611 (2002–10), 0008273 (2011–20), 0012918 (2021–25) | municipalities |
 | Housing stock: dwellings / residential buildings | INE 0000084 + 0014137 / 0000083 + 0014136 | municipalities, 2002–2022 |
+| Foreign residents with a residence permit, by nationality (12 groups) | INE 0010247 (AIMA, formerly SEF) | municipalities, 2014–2023 |
 | Boundaries | DGT CAOP2025 | all |
 
 ### Caveats
@@ -85,5 +86,7 @@ only the value lists of requested fields, and refuses to run if an allow-list co
   by municipality), and the Sintra and Seixal layers (internal, not public).
 - Population has a series break in 2021 (estimates revised on the 2021 Census). Housing stock ends in 2022, so rates for 2023–2025 use the 2022 stock, and the app says so.
 - Per-1,000 units apply to INE counts only. Council data stay absolute.
+- Foreign residents count valid residence permits, not people: those awaiting regularisation are missing. INE's own
+  population estimates by nationality (national only) are higher. The share uses the resident population of the same year.
 - The council fetch requests only categorical fields (type, use, status, date). Names, tax numbers and addresses are never downloaded.
 - Before publishing, check the licence/terms of flatin.pt and each council layer.

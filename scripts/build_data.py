@@ -55,6 +55,19 @@ INE_SERIES = {
     "dw_t2": ("0013235", "2", None),
     "dw_t3": ("0013235", "3", None),
     "dw_t4": ("0013235", "4", None),
+    # Foreign residents with a legal residence permit, by nationality (dim_3 = country code; T = total)
+    "for_T": ("0010247", "T", None),
+    "for_BR": ("0010247", "BR", None),
+    "for_AO": ("0010247", "AO", None),
+    "for_CV": ("0010247", "CV", None),
+    "for_GW": ("0010247", "GW", None),
+    "for_ST": ("0010247", "ST", None),
+    "for_GB": ("0010247", "GB", None),
+    "for_RO": ("0010247", "RO", None),
+    "for_UA": ("0010247", "UA", None),
+    "for_MD": ("0010247", "MD", None),
+    "for_CN": ("0010247", "CN", None),
+    "for_TOP": ("0010247", "TOP", None),
 }
 
 

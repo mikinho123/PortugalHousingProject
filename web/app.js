@@ -25,6 +25,13 @@
       m_pop: "População residente", m_pop_change: "Variação da população face ao ano anterior (%)",
       m_stock_dw: "Alojamentos familiares (parque habitacional)", m_stock_bld: "Edifícios de habitação (parque habitacional)",
       m_dw_per_1000: "Alojamentos por 1.000 habitantes",
+      m_for_total: "Residentes estrangeiros com título de residência (desde 2014)",
+      m_for_share: "Residentes estrangeiros, % da população (desde 2014)",
+      tFor: "Residentes estrangeiros, {y}", tForSub: "{p}% da população · maior nacionalidade identificada: {g}", tForNone: "série 2014–{y}",
+      cFor: "Residentes estrangeiros por nacionalidade", cForD: "Estrangeiros com título de residência válido a 31 de dezembro (AIMA, antigo SEF), por nacionalidade.",
+      cForNote: "Conta títulos de residência, não pessoas: não inclui quem aguarda regularização e pode incluir quem já saiu. As estimativas de população do INE por nacionalidade são mais altas (1,6 milhões no fim de 2025). 'Outros países' inclui, entre outros, Índia e Nepal.",
+      forShare: "% da população", natBR: "Brasil", natPALOP: "Angola, Cabo Verde, Guiné-Bissau, S. Tomé", natGB: "Reino Unido",
+      natEast: "Roménia, Ucrânia, Moldávia", natCN: "China", natOther: "Outros países",
       tLicensed: "Edifícios licenciados em {y}", vsPrev: "vs {y}", tRenShare: "Peso da renovação", tRenShareSub: "ampliação, alteração e reconstrução",
       tCompleted: "Edifícios concluídos em {y}", seriesFrom2011: "série começa em 2011", tDwell: "Fogos licenciados (construção nova)", tDwellSub: "habitação familiar",
       tPop: "População residente, {y}", tStock: "Alojamentos (parque), {y}", stockCarried: "parque de {y} (último disponível)",
@@ -92,6 +99,13 @@
       m_pop: "Resident population", m_pop_change: "Population change vs previous year (%)",
       m_stock_dw: "Dwellings (housing stock)", m_stock_bld: "Residential buildings (housing stock)",
       m_dw_per_1000: "Dwellings per 1,000 residents",
+      m_for_total: "Foreign residents with a residence permit (from 2014)",
+      m_for_share: "Foreign residents, % of population (from 2014)",
+      tFor: "Foreign residents, {y}", tForSub: "{p}% of population · largest named nationality: {g}", tForNone: "series 2014–{y}",
+      cFor: "Foreign residents by nationality", cForD: "Foreigners holding a valid residence permit on 31 December (AIMA, formerly SEF), by nationality.",
+      cForNote: "Counts residence permits, not people: it leaves out those awaiting regularisation and may include people who have left. INE's population estimates by nationality are higher (1.6 million at the end of 2025). 'Other countries' includes India and Nepal, among others.",
+      forShare: "% of population", natBR: "Brazil", natPALOP: "Angola, Cape Verde, Guinea-Bissau, São Tomé", natGB: "United Kingdom",
+      natEast: "Romania, Ukraine, Moldova", natCN: "China", natOther: "Other countries",
       tLicensed: "Licensed buildings in {y}", vsPrev: "vs {y}", tRenShare: "Renovation share", tRenShareSub: "enlargement, alteration and reconstruction",
       tCompleted: "Completed buildings in {y}", seriesFrom2011: "series starts in 2011", tDwell: "Dwellings licensed (new construction)", tDwellSub: "family housing",
       tPop: "Resident population, {y}", tStock: "Dwellings (stock), {y}", stockCarried: "{y} stock (latest available)",
@@ -206,6 +220,8 @@
     { id: "stock_dw", kind: "level", f: (s, i) => s.stock_dw[i] },
     { id: "stock_bld", kind: "level", f: (s, i) => s.stock_bld[i] },
     { id: "dw_per_1000", kind: "rate", f: (s, i) => (s.pop[i] ? (1000 * s.stock_dw[i]) / s.pop[i] : null) },
+    { id: "for_total", kind: "level", f: (s, i) => s.for_T[i] },
+    { id: "for_share", kind: "pct", dec: true, f: (s, i) => (s.for_T[i] != null && s.pop[i] ? (100 * s.for_T[i]) / s.pop[i] : null) },
   ];
   const metric = (id = state.metric) => METRICS.find((m) => m.id === id);
   const normalized = (m) => m.kind === "count" && state.norm !== "abs";
@@ -227,7 +243,7 @@
   const fmtFor = (m) => (v) => fvm(v, m);
   function fvm(v, m) {
     if (v == null) return "—";
-    if (m.kind === "pct") return (m.diverging && v > 0 ? "+" : "") + (m.diverging ? fmtRate(v) : fmtPct.format(v)) + "%";
+    if (m.kind === "pct") return (m.diverging && v > 0 ? "+" : "") + (m.diverging || m.dec ? fmtRate(v) : fmtPct.format(v)) + "%";
     if (m.kind === "rate" || normalized(m)) return fmtRate(v);
     return fmt.format(Math.round(v));
   }
@@ -768,6 +784,35 @@
       draw: (box, w) => lines(box, w, { yrs: yrsS, series: stockS, height: 200 }),
       table: () => ({ cols: [t("yearCol"), t("dwellings"), t("resBuildings"), t("m_dw_per_1000")],
         rows: yrsS.map((y, k) => [String(y), fv(stockS[0].values[k]), fv(stockS[1].values[k]), s.pop[k] ? fmtRate((1000 * s.stock_dw[k]) / s.pop[k]) : "—"]) }),
+    });
+
+    // foreign residents by nationality (legal residence permits)
+    const NAT = [
+      { keys: ["for_BR"], label: t("natBR"), color: "--s1" },
+      { keys: ["for_AO", "for_CV", "for_GW", "for_ST"], label: t("natPALOP"), color: "--s2" },
+      { keys: ["for_GB"], label: t("natGB"), color: "--s3" },
+      { keys: ["for_RO", "for_UA", "for_MD"], label: t("natEast"), color: "--s4" },
+      { keys: ["for_CN"], label: t("natCN"), color: "--s5" },
+      { keys: ["for_TOP"], label: t("natOther"), color: "--neutral" },
+    ];
+    const yrsF = years.filter((y, k) => s.for_T[k] != null);
+    const lastF = yrsF[yrsF.length - 1];
+    const natS = NAT.map((n) => ({ label: n.label, color: n.color,
+      values: yrsF.map((y) => sum(...n.keys.map((k) => s[k][years.indexOf(y)]))) }));
+    const mf = metric("for_share");
+    {
+      const yF = s.for_T[i] != null ? state.year : lastF, iF = years.indexOf(yF);
+      const top = NAT.slice(0, -1).map((n, k) => [n.label, natS[k].values[yrsF.indexOf(yF)] || 0]).sort((a, b) => b[1] - a[1])[0];
+      tile(t("tFor", { y: yF }), fv(s.for_T[iF]),
+        join(t("tForSub", { p: fmtRate(mf.f(s, iF) ?? 0), g: top ? top[0] : "—" }), yF !== state.year ? t("tForNone", { y: lastF }) : ""));
+    }
+    chartCard($("#c-for"), {
+      title: t("cFor"), desc: t("cForD"), note: t("cForNote"),
+      legend: natS.map((x) => ({ label: x.label, color: x.color })),
+      draw: (box, w) => stackedColumns(box, w, { yrs: yrsF, series: natS, height: 220 }),
+      table: () => ({ cols: [t("yearCol"), ...natS.map((x) => x.label), t("total"), t("forShare")],
+        rows: yrsF.map((y, k) => [String(y), ...natS.map((x) => fv(x.values[k])), fv(s.for_T[years.indexOf(y)]),
+          fvm(mf.f(s, years.indexOf(y)), mf)]) }),
     });
 
     renderCouncil();
